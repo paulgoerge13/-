@@ -372,8 +372,10 @@ function dropAdminOnly(list) {
 
 // ── 입사일 이전 / 퇴사일 이후 근무표 칸 제거 (퇴사자 정리) ──
 // 입사일·퇴사일을 입력하면 그 범위 밖의 날짜 데이터를 깔끔하게 비운다.
-function pruneWorkDataToEmployment(workData, hireDate, resignDate) {
+//   알바는 입·퇴사일이 기록용이라(급여에 관여 X) 근무표를 지우지 않는다.
+function pruneWorkDataToEmployment(workData, hireDate, resignDate, empType) {
   if (!workData || typeof workData !== 'object') return workData || {}
+  if (empType !== undefined && empType !== '직원') return workData
   const hire = parseYMD(hireDate)
   const resign = parseYMD(resignDate)
   if (!hire && !resign) return workData
@@ -392,6 +394,8 @@ function pruneWorkDataToEmployment(workData, hireDate, resignDate) {
 // 반환: { ratio, activeDays, monthDays } — 만근이면 ratio 1
 function calcProration(emp) {
   const monthDays = new Date(emp.year, emp.month, 0).getDate()
+  // 알바는 입·퇴사일이 기록용 — 일할계산하지 않는다
+  if (emp.empType !== '직원') return { ratio: 1, activeDays: monthDays, monthDays }
   const monthStart = new Date(emp.year, emp.month - 1, 1)
   const monthEnd   = new Date(emp.year, emp.month - 1, monthDays)
   const hire = parseYMD(emp.hireDate)
@@ -430,7 +434,7 @@ function calcDeductions(gross, emp) {
   const retroTax = (dt !== 'none') ? (Number(emp.retroIncomeTax) || 0) : 0
   if (dt === '4대') {
     // 입사 첫 달(1일 입사 제외)은 국민연금·건강보험·장기요양을 떼지 않는다
-    const freeMonth = isFirstMonthInsuranceFree(emp.year, emp.month, emp.hireDate) || insuranceSkipped(emp.workData)
+    const freeMonth = (emp.empType === '직원' && isFirstMonthInsuranceFree(emp.year, emp.month, emp.hireDate)) || insuranceSkipped(emp.workData)
     // 국민연금·건강보험은 신고된 보수월액이 있으면 그 금액으로 (없으면 그 달 과세급여)
     const ib = insBaseOf(emp.workData, gross)
     // 국민연금은 기준소득월액(천원 미만 절사·상하한 적용) 기준 — 건강보험은 절사하지 않는다
@@ -663,7 +667,7 @@ export default function Home() {
             mealFromBasic:   (s.mealFromBasic !== undefined ? s.mealFromBasic : (e.mealFromBasic || false)),  // 식대 기본급 분리(localStorage 전용)
             severancePay:    pick(r.severance_pay, s.severancePay, e.severancePay || 0),
           }
-          merged.workData = pruneWorkDataToEmployment(merged.workData, merged.hireDate, merged.resignDate)
+          merged.workData = pruneWorkDataToEmployment(merged.workData, merged.hireDate, merged.resignDate, r.emp_type || merged.empType || '')
           return merged
         }))
       }
@@ -725,7 +729,7 @@ export default function Home() {
       const next = { ...e, [field]: value, _dirty: true } // 미저장 수정 표시 → 직원 전환 시 DB값으로 안 덮어쓰게
       // 입사일/퇴사일을 바꾸면 그 범위 밖의 근무표 칸을 즉시 정리(퇴사자 정리)
       if (field === 'hireDate' || field === 'resignDate') {
-        next.workData = pruneWorkDataToEmployment(next.workData, next.hireDate, next.resignDate)
+        next.workData = pruneWorkDataToEmployment(next.workData, next.hireDate, next.resignDate, next.empType || '')
       }
       // DB 컬럼이 없는 고정 설정(입·퇴사일·공제·식대 등)은 별도 키에 영구 저장 → 리셋 방지
       if (EMP_SETTINGS_FIELDS.includes(field) && selectedBranch && next.name) {
@@ -1840,7 +1844,7 @@ export default function Home() {
         severancePay:    pick(r.severance_pay, s.severancePay, 0),   // DB 우선 + 브라우저 저장값 보조 (여러 기기 공유)
       }
       // 퇴사일이 있으면 그 범위 밖 근무표도 정리
-      emp.workData = pruneWorkDataToEmployment(emp.workData, emp.hireDate, emp.resignDate)
+      emp.workData = pruneWorkDataToEmployment(emp.workData, emp.hireDate, emp.resignDate, emp.empType || '')
       return emp
     })
   }
@@ -3588,7 +3592,9 @@ export default function Home() {
               {/* 입사일 / 퇴사일 — 직원은 항상(일할계산용), 알바는 값이 남아 있을 때만 보여준다.
                   (퇴사했던 사람이 알바로 다시 오면 '퇴사 후'로 입력이 막히는데,
                    알바 화면에선 칸이 안 보여 지울 수가 없던 문제 해결) */}
-              {(activeEmp.empType === '직원' || activeEmp.hireDate || activeEmp.resignDate) && (
+              {/* 알바도 항상 보여준다 — 알바는 기록용(급여·근무표 입력에 영향 없음) */}
+              {(
+
                 <div className="info-grid-2" style={{ marginTop: 10 }}>
                   <div className="info-card">
                     <div className="info-card-label">입사일 (선택)</div>
@@ -3608,7 +3614,9 @@ export default function Home() {
                   </div>
                   <div className="info-card" style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center' }}>
                     <div style={{ fontSize: 11.5, color: '#5c5446', fontWeight: 500, letterSpacing: '0.02em', lineHeight: 1.5 }}>
-                      ※ 입사일·퇴사일을 입력하면 해당 월 기본급이 <b style={{ color: '#b8954a' }}>일할계산</b>(시급×209 ÷ 그달 총일수 × 재직일수)으로 자동 적용됩니다. 비워두면 한 달 전체 근무로 계산됩니다.
+                      {activeEmp.empType === '직원'
+                        ? <>※ 입사일·퇴사일을 입력하면 해당 월 기본급이 <b style={{ color: '#b8954a' }}>일할계산</b>(시급×209 ÷ 그달 총일수 × 재직일수)으로 자동 적용됩니다. 비워두면 한 달 전체 근무로 계산됩니다.</>
+                        : <>※ 알바는 입사일·퇴사일이 <b style={{ color: '#b8954a' }}>기록용</b>입니다. 급여 계산과 근무표 입력에는 영향을 주지 않고 날짜만 저장됩니다.</>}
                     </div>
                   </div>
                 </div>
@@ -3713,8 +3721,10 @@ export default function Home() {
                           const isAbsent = type === '결'
                           // ── 입사 전 / 퇴사 후: 재직 범위 밖이면 입력 차단 ──
                           const cellDate = parseYMD(ds)
-                          const hireD = parseYMD(activeEmp.hireDate)
-                          const resignD = parseYMD(activeEmp.resignDate)
+                          //   알바는 입·퇴사일이 기록용이라 입력을 막지 않는다
+                          const empDates = activeEmp.empType === '직원'
+                          const hireD = empDates ? parseYMD(activeEmp.hireDate) : null
+                          const resignD = empDates ? parseYMD(activeEmp.resignDate) : null
                           const beforeHire = cellDate && hireD && cellDate < hireD
                           const afterResign = cellDate && resignD && cellDate > resignD
                           const outOfEmp = beforeHire || afterResign
