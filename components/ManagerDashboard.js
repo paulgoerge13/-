@@ -1078,6 +1078,7 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
 
   // 한 법인분 대장을 만들어 저장한다. 대상자가 없으면 false.
   function taxLedgerWrite(kind, rows, corpId, withDeduct = false) {
+    const rrn = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length === 13 ? `${d.slice(0, 6)}-${d.slice(6)}` : String(v || '').trim() }
     const corp = CORPS[corpId] || CORPS.etc
     const corpName = corp.name || (branch === ALL ? '전 지점' : branch)
     const corpTag = corp.label ? `_${corp.label}` : ''
@@ -1152,7 +1153,7 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
       }
       const rows = []; const setH = (r, h) => { rows[r] = { hpt: h } }
       const HD1 = ['사원번호', '성  명', '기본급', '식대', '연장근로수당', '야간근로수당', '기타', '휴일근로수당', '근태공제', '국민연금', '건강보험', '고용보험', '장기요양보험료', '소득세', '지방소득세']
-      const HD2 = ['입 사 일', '직  급', '', '', '', '', '', '', '', '국민연금정산', '건강보험정산', '장기요양보험정산', '고용보험정산', '기타공제', '공제합계']
+      const HD2 = ['입 사 일', '주민등록번호', '', '', '', '', '', '', '', '국민연금정산', '건강보험정산', '장기요양보험정산', '고용보험정산', '기타공제', '공제합계']
       const HD3 = ['퇴 사 일', '부  서', '', '', '', '', '', '', '지급합계', '', '', '', '', '', '차인지급액']
       const lastDay = new Date(year, month, 0).getDate()
       const pageHead = (r0, pageNo, pageTot) => {
@@ -1244,7 +1245,7 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
         block(pr, [
           { 0: codeOf(r) || String(i + 1).padStart(3, '0'), 1: r.emp_name, 2: basic, 3: meal, 4: ot, 5: night, 6: etc, 7: hol, 8: cut ? -cut : 0,
             9: V(dt.pension), 10: V(dt.health), 11: V(dt.employment), 12: V(dt.care), 13: V(dt.incomeTax + dt.retro), 14: V(dt.localTax) },
-          { 0: r.hire_date || '', 9: V(dt.adj.pension), 10: V(dt.adj.health), 11: V(dt.adj.care), 12: V(dt.adj.employment), 13: V(dt.adj.etc), 14: V(dt.total) },
+          { 0: r.hire_date || '', 1: rrn(r.resident_id), 9: V(dt.adj.pension), 10: V(dt.adj.health), 11: V(dt.adj.care), 12: V(dt.adj.employment), 13: V(dt.adj.etc), 14: V(dt.total) },
           { 0: r.resign_date || '', 1: r.branch, 8: pay, 14: V(net) },
         ])
         T.basic += basic; T.meal += meal; T.ot += ot; T.night += night; T.etc += etc; T.hol += hol; T.cut += cut; T.pay += pay
@@ -1294,7 +1295,6 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
       const BH1 = ['NO', '코드', '성   명', '귀속년월', '지급액', '소득세', '예술/특고인 경비', '학자금상환액', '', '영수인']
       const BH2 = ['', '', '주민등록번호', '지급년월', '', '지방소득세', '고용보험료', '산재보험료', '차인지급액', '']
       // 주민번호: 숫자 13자리면 앞6-뒤7 로 맞춰 찍는다 (사이트에 하이픈 없이 적힌 사람도 있음)
-      const rrn = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length === 13 ? `${d.slice(0, 6)}-${d.slice(6)}` : String(v || '').trim() }
       const ymTxt = `${year}.${mm}`
       const pageHead = (r0) => {
         setH(r0, 27.75); setH(r0 + 1, 8.55); setH(r0 + 2, 10.15); setH(r0 + 3, 1.2); setH(r0 + 4, 18.75); setH(r0 + 5, 18.75)
