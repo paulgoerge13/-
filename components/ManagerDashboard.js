@@ -1022,6 +1022,60 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
     }
   }
 
+  // ── 대장 글자 잘림 방지 ── 칸 너비·줄 높이를 내용에 맞춰 '넓히기만' 한다 (원본 서식보다 좁아지지는 않는다)
+  //   · 흰 칸(사람 자료): 이름·지점·날짜·금액이 한 줄에 다 보이도록 칸을 넓힌다 (최대 16)
+  //   · 회색 칸(머리글): 칸은 그대로 두고, 두 줄로 접히면 줄 높이를 키운다
+  //   · 넓힌 뒤에도 접히는 글자는 그 줄 높이를 키운다
+  //   글자 폭: 반각 1자 = 글자크기(pt)의 절반, 한글·전각 = 글자크기. 엑셀 칸 너비 1 ≈ 7px.
+  function fitLedgerSheet(ws) {
+    if (!ws || !ws['!ref']) return
+    const rg = XLSX.utils.decode_range(ws['!ref'])
+    const cols = ws['!cols'] || (ws['!cols'] = [])
+    const rows = ws['!rows'] || (ws['!rows'] = [])
+    const merges = ws['!merges'] || []
+    const mergeAt = (r, c) => merges.find(m => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c)
+    const chW = (ch) => (/[ᄀ-ᇿ⺀-꓏가-힣豈-﫿＀-￯]/.test(ch) ? 2 : 1)
+    const unitsOf = (s, sz) => { let u = 0; for (const ch of String(s)) u += chW(ch); return u * (sz / 2) * (4 / 3) / 7 }
+    const textOf = (cell) => (cell.t === 'n' ? Math.round(Number(cell.v) || 0).toLocaleString('en-US') : String(cell.v == null ? '' : cell.v))
+    const PAD = 1.3, MAXW = 16
+    const each = (fn) => {
+      for (let r = rg.s.r; r <= rg.e.r; r++) for (let c = rg.s.c; c <= rg.e.c; c++) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })]
+        if (!cell || cell.v === '' || cell.v == null) continue
+        if (!(cell.s && cell.s.alignment && cell.s.alignment.wrapText)) continue   // 제목·회사명처럼 옆 칸으로 흘러가는 글자는 건드리지 않는다
+        const m = mergeAt(r, c)
+        if (m && (m.s.r !== r || m.s.c !== c)) continue
+        fn(r, c, cell, m)
+      }
+    }
+    const szOf = (cell) => Number(cell.s.font && cell.s.font.sz) || 9
+    const isHead = (cell) => !!(cell.s.fill && cell.s.fill.fgColor && cell.s.fill.fgColor.rgb === 'C0C0C0')
+    // 1) 칸 너비: 흰 칸은 글 전체, 회색 칸은 끊을 수 없는 덩어리(숫자·영문)만큼
+    each((r, c, cell, m) => {
+      if (m && m.e.c > m.s.c) return
+      const txt = textOf(cell), sz = szOf(cell)
+      let need
+      if (isHead(cell)) need = Math.max(0, ...txt.split(/[^0-9A-Za-z,.\-/:]+/).map(t => unitsOf(t, sz)))
+      else need = unitsOf(txt, sz)
+      need = Math.min(MAXW, need + PAD)
+      const cur = (cols[c] && cols[c].wch) || 8.43
+      if (need > cur) cols[c] = { ...(cols[c] || {}), wch: Math.round(need * 100) / 100 }
+    })
+    // 2) 줄 높이: 접히는 줄 수 × 글자 높이
+    each((r, c, cell, m) => {
+      const c2 = m ? m.e.c : c, r2 = m ? m.e.r : r
+      let w = 0; for (let k = c; k <= c2; k++) w += (cols[k] && cols[k].wch) || 8.43
+      const sz = szOf(cell)
+      const lines = Math.max(1, Math.ceil(unitsOf(textOf(cell), sz) / Math.max(1, w - PAD + 0.6)))
+      const need = lines * sz * 1.28 + 3
+      let have = 0; for (let k = r; k <= r2; k++) have += (rows[k] && rows[k].hpt) || 15
+      if (need > have) {
+        const add = (need - have) / (r2 - r + 1)
+        for (let k = r; k <= r2; k++) rows[k] = { ...(rows[k] || {}), hpt: Math.round((((rows[k] && rows[k].hpt) || 15) + add) * 100) / 100 }
+      }
+    })
+  }
+
   // 한 법인분 대장을 만들어 저장한다. 대상자가 없으면 false.
   function taxLedgerWrite(kind, rows, corpId, withDeduct = false) {
     const corp = CORPS[corpId] || CORPS.etc
@@ -1107,7 +1161,8 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
         const plain = (r, c, v, font, h) => { P[XLSX.utils.encode_cell({ r, c })] = { v, t: 's', s: { font, alignment: { horizontal: h, vertical: 'center' }, fill: WHITE } } }
         plain(r0, 7, `${year}년 ${mm}월분  급여대장`, F(BT, 18, true), 'center')
         plain(r0 + 2, 0, corpName, F(BT, 9), 'left')
-        plain(r0 + 2, 3, '정렬 :코드순', F(BT, 9), 'left')
+        // 회사명이 길면 옆 칸 글자에 가려 잘린다 → 긴 이름일 때는 '정렬' 표기를 빼고 이름을 끝까지 보여준다
+        if (String(corpName).length <= 12) plain(r0 + 2, 3, '정렬 :코드순', F(BT, 9), 'left')
         plain(r0 + 2, 7, `[귀속:${year}년 ${mm}월] [지급:${year}년 ${mm}월 ${lastDay}일]`, F(BT, 9), 'center')
         plain(r0 + 2, 14, 'page :', F(DU, 8), 'left')
         P[XLSX.utils.encode_cell({ r: r0 + 2, c: 15 })] = { v: `${pageNo} / ${pageTot}`, t: 's', s: { font: F(DU, 8), alignment: { horizontal: 'center', vertical: 'center' } } }
@@ -1313,6 +1368,7 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
       B['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: br - 1, c: NCOL - 1 } })
     }
 
+    fitLedgerSheet(P); fitLedgerSheet(B)   // 글자가 잘리지 않게 칸 너비·줄 높이 맞춤
     const wb = XLSX.utils.book_new()
     const ym = `${year}년 ${String(month).padStart(2, '0')}월`
     const dTag = withDeduct ? '_공제포함' : ''
