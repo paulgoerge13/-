@@ -1630,11 +1630,13 @@ export default function Home() {
     const mealPerDay = Math.max(0, Number(emp.workData?._mealPerDay) || 0)
     const mealAttend = isStaff && !!emp.workData?._mealAttend
     const mealAttendDays = mealAttend ? Math.max(0, (proration.activeDays || 0) - absentDays) : 0
+    // _probMeal: 수습 감액을 식대에도 적용 (계약이 '월 지급 총액의 90%'인 사람 — 김진희·김현우). 그 달만.
+    const mealProb = (isStaff && emp.workData?._probMeal) ? probMult : 1
     const meal = mealPerDay > 0
       ? Math.min(200000, Math.round(mealPerDay * workDays))
       : mealAttend
-      ? Math.round((emp.mealAllowance || 0) * mealAttendDays / (proration.monthDays || 30))
-      : Math.round((emp.mealAllowance || 0) * ((isStaff && !emp.workData?._mealFlat) ? proration.ratio : 1))
+      ? Math.round((emp.mealAllowance || 0) * mealProb * mealAttendDays / (proration.monthDays || 30))
+      : Math.round((emp.mealAllowance || 0) * mealProb * ((isStaff && !emp.workData?._mealFlat) ? proration.ratio : 1))
     const severance = emp.severancePay || 0                   // 퇴직금 (4대보험·소득세 제외)
     const grossPay = grandTotal + meal + severance            // 지급액계 (과세 + 비과세 + 퇴직금)
     const deductions = calcDeductions(grandTotal, emp)        // 공제는 과세급여(식대·퇴직금 제외) 기준
@@ -4141,7 +4143,7 @@ export default function Home() {
                     />
                     % <span style={{ color: '#bbb' }}>지급 (수습이면 90 · 임금에만 적용, 식대·퇴직금 제외 · 비우면 100%)</span>
                     {activeEmp.workData?._probationPct > 0 && activeEmp.workData._probationPct < 100 && (
-                      <b style={{ color: '#b07a1e', width: '100%' }}>→ 수습 {activeEmp.workData._probationPct}%: 기본급·수당이 {activeEmp.workData._probationPct}%로 계산돼요 (식대·퇴직금은 그대로)</b>
+                      <b style={{ color: '#b07a1e', width: '100%' }}>→ 수습 {activeEmp.workData._probationPct}%: 기본급·수당이 {activeEmp.workData._probationPct}%로 계산돼요 ({activeEmp.workData?._probMeal ? '식대도 같은 비율로 깎음 · 퇴직금은 그대로' : '식대·퇴직금은 그대로'})</b>
                     )}
                   </label>
                 )}
