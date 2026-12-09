@@ -458,6 +458,11 @@ function calcDeductions(gross, emp) {
       incomeTax = (emp.manualIncomeTax || 0)
     }
     localTax   = floor10(incomeTax * 0.1, emp.year, emp.month, !!(emp.workData || {})._legacyRound)
+    // 세무사 확정 소득세·지방세(_incomeTaxFix / _localTaxFix): 중도퇴사 연말정산 환급처럼 음수일 수 있고
+    //   지방세가 소득세의 10%와 딱 맞지 않아 그대로 쓴다. 지점에서 다시 저장해도 안 바뀌게 work_data 에 둔다.
+    const fixI = (emp.workData || {})._incomeTaxFix, fixL = (emp.workData || {})._localTaxFix
+    if (fixI !== undefined && fixI !== null && fixI !== '') incomeTax = Math.round(Number(fixI) || 0)
+    if (fixL !== undefined && fixL !== null && fixL !== '') localTax = Math.round(Number(fixL) || 0)
   } else if (dt === '3.3') {
     // 사업소득세 3% · 지방소득세 — 9월분부터 세무사 방식(10원 미만 절사), 그 전 달은 예전 방식 그대로
     const w33  = bizWithholding(gross, emp.year, emp.month)

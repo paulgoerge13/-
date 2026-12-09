@@ -276,13 +276,18 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
     const employment = floor10((taxable + empAddOf(r)) * 0.009, r.year, r.month, !!(r.work_data || {})._legacyRound)
     return pension + health + care + employment
   }
+  // 세무사 확정 소득세·지방세 (work_data._incomeTaxFix / _localTaxFix) — 중도퇴사 연말정산 환급처럼 음수일 수 있음
+  function taxFixOf(r, which, dflt) {
+    const v = ((r && r.work_data) || {})[which === 'local' ? '_localTaxFix' : '_incomeTaxFix']
+    return (v === undefined || v === null || v === '') ? dflt : Math.round(Number(v) || 0)
+  }
   function recWithholding(r) {   // 원천세 (직원: 소득세+지방세 / 알바: 3.3%) + 소급 소득세
     if (isFixed(r)) return 0   // 과거 확정 금액은 이미 net → 공제 없음
     const retro = Number(r.retro_income_tax) || 0   // 소급 소득세 (개인 화면과 동일하게 원천세에 포함)
     const taxable = fixGrand(r)
     if (recDedType(r) === '4대') {
-      const incomeTax = r.income_tax || 0
-      const localTax  = floor10(incomeTax * 0.1, r.year, r.month, !!(r.work_data || {})._legacyRound)
+      const incomeTax = taxFixOf(r, 'income', r.income_tax || 0)
+      const localTax  = taxFixOf(r, 'local', floor10(incomeTax * 0.1, r.year, r.month, !!(r.work_data || {})._legacyRound))
       return incomeTax + localTax + retro
     }
     // 사업소득 원천징수 3.3% — 9월분부터 세무사 방식(10원 미만 절사), 그 전 달은 예전 방식 그대로
@@ -315,8 +320,8 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
       const health     = free ? 0 : floor10(ib.health * 0.03595, r.year, r.month, !!(r.work_data || {})._legacyRound)
       const care       = free ? 0 : floor10(health * 0.1314, r.year, r.month, !!(r.work_data || {})._legacyRound)
       const employment = floor10((g + empAddOf(r)) * 0.009, r.year, r.month, !!(r.work_data || {})._legacyRound)
-      const incomeTax  = r.income_tax || 0
-      const localTax   = floor10(incomeTax * 0.1, r.year, r.month, !!(r.work_data || {})._legacyRound)
+      const incomeTax  = taxFixOf(r, 'income', r.income_tax || 0)
+      const localTax   = taxFixOf(r, 'local', floor10(incomeTax * 0.1, r.year, r.month, !!(r.work_data || {})._legacyRound))
       const adj = recAdj(r)
       return { ...zero, pension, health, care, employment, incomeTax, localTax, retro, adj,
         total: pension + health + care + employment + incomeTax + localTax + retro + adj.total }
