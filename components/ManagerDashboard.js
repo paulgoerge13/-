@@ -1158,7 +1158,10 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
       }
       const rows = []; const setH = (r, h) => { rows[r] = { hpt: h } }
       const HD1 = ['사원번호', '성  명', '기본급', '식대', '연장근로수당', '야간근로수당', '기타', '휴일근로수당', '근태공제', '국민연금', '건강보험', '고용보험', '장기요양보험료', '소득세', '지방소득세']
-      const HD2 = ['입 사 일', '주민등록번호', '', '', '', '', '', '', '', '국민연금정산', '건강보험정산', '장기요양보험정산', '고용보험정산', '기타공제', '공제합계']
+      // 2026년 12월분부터 휴일야간수당을 휴일근로수당 아래(2번째 줄)에 따로 적는다 (사장님 요청 12/16).
+      //   그 전 달은 세무사 원본처럼 휴일근로수당 칸에 합쳐 적는다.
+      const splitHolNight = Number(year) * 12 + Number(month) >= 2026 * 12 + 12
+      const HD2 = ['입 사 일', '주민등록번호', '', '', '', '', '', splitHolNight ? '휴일야간수당' : '', '', '국민연금정산', '건강보험정산', '장기요양보험정산', '고용보험정산', '기타공제', '공제합계']
       const HD3 = ['퇴 사 일', '부  서', '', '', '', '', '', '', '지급합계', '', '', '', '', '', '차인지급액']
       const lastDay = new Date(year, month, 0).getDate()
       const pageHead = (r0, pageNo, pageTot) => {
@@ -1224,7 +1227,7 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
           a.emp_name.localeCompare(b.emp_name, 'ko')
       })
       const pageTot = Math.max(1, Math.ceil(ordered.length / PAGE_N))
-      const T = { basic: 0, meal: 0, ot: 0, night: 0, etc: 0, hol: 0, cut: 0, pay: 0,
+      const T = { basic: 0, meal: 0, ot: 0, night: 0, etc: 0, hol: 0, holN: 0, cut: 0, pay: 0,
                   pension: 0, health: 0, employment: 0, care: 0, incomeTax: 0, localTax: 0, ded: 0, net: 0,
                   aP: 0, aH: 0, aC: 0, aE: 0, aX: 0 }
       let pr = 0
@@ -1243,17 +1246,18 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
         const meal = recMeal(r)
         const ot = (Number(r.overtime_pay) || 0) + merged
         const night = Number(r.night_pay) || 0
-        const hol = (Number(r.holiday_pay) || 0) + (Number(r.holiday_overtime_pay) || 0) + (Number(r.holiday_night_pay) || 0)
-        const pay = basic + meal + ot + night + etc + hol - cut
+        const holN = Number(r.holiday_night_pay) || 0
+        const hol = (Number(r.holiday_pay) || 0) + (Number(r.holiday_overtime_pay) || 0) + (splitHolNight ? 0 : holN)
+        const pay = basic + meal + ot + night + etc + hol + (splitHolNight ? holN : 0) - cut
         const dt = recDedDetail(r)
         const net = pay - dt.total
         block(pr, [
           { 0: codeOf(r) || String(i + 1).padStart(3, '0'), 1: r.emp_name, 2: basic, 3: meal, 4: ot, 5: night, 6: etc, 7: hol, 8: cut ? -cut : 0,
             9: V(dt.pension), 10: V(dt.health), 11: V(dt.employment), 12: V(dt.care), 13: V(dt.incomeTax + dt.retro), 14: V(dt.localTax) },
-          { 0: r.hire_date || '', 1: rrn(r.resident_id), 9: V(dt.adj.pension), 10: V(dt.adj.health), 11: V(dt.adj.care), 12: V(dt.adj.employment), 13: V(dt.adj.etc), 14: V(dt.total) },
+          { 0: r.hire_date || '', 1: rrn(r.resident_id), 7: splitHolNight ? holN : undefined, 9: V(dt.adj.pension), 10: V(dt.adj.health), 11: V(dt.adj.care), 12: V(dt.adj.employment), 13: V(dt.adj.etc), 14: V(dt.total) },
           { 0: r.resign_date || '', 1: r.branch, 8: pay, 14: V(net) },
         ])
-        T.basic += basic; T.meal += meal; T.ot += ot; T.night += night; T.etc += etc; T.hol += hol; T.cut += cut; T.pay += pay
+        T.basic += basic; T.meal += meal; T.ot += ot; T.night += night; T.etc += etc; T.hol += hol; T.holN += splitHolNight ? holN : 0; T.cut += cut; T.pay += pay
         T.pension += dt.pension; T.health += dt.health; T.employment += dt.employment; T.care += dt.care
         T.incomeTax += dt.incomeTax + dt.retro; T.localTax += dt.localTax; T.ded += dt.total; T.net += net
         T.aP += dt.adj.pension; T.aH += dt.adj.health; T.aC += dt.adj.care; T.aE += dt.adj.employment; T.aX += dt.adj.etc
@@ -1263,7 +1267,7 @@ export default function ManagerDashboard({ onBack, onOpenEmployee }) {
       block(pr, [
         { 2: T.basic, 3: T.meal, 4: T.ot, 5: T.night, 6: T.etc, 7: T.hol, 8: T.cut ? -T.cut : 0,
           9: V(T.pension), 10: V(T.health), 11: V(T.employment), 12: V(T.care), 13: V(T.incomeTax), 14: V(T.localTax) },
-        { 9: V(T.aP), 10: V(T.aH), 11: V(T.aC), 12: V(T.aE), 13: V(T.aX), 14: V(T.ded) },
+        { 7: splitHolNight ? T.holN : undefined, 9: V(T.aP), 10: V(T.aH), 11: V(T.aC), 12: V(T.aE), 13: V(T.aX), 14: V(T.ded) },
         { 8: T.pay, 14: V(T.net) },
       ])
       for (let k = 0; k < 3; k++) for (let c = 0; c < 2; c++)
